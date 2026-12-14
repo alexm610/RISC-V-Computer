@@ -1,4 +1,10 @@
-#define VGA                     *(volatile unsigned long *)(0x04010000)
+#include <stdint.h>
+
+#define VGA_FB_BASE \
+    (*(volatile uint32_t *)0x04040000u)
+
+#define VGA_ENABLE \
+    (*(volatile uint32_t *)0x04040004u)
 #define SWITCHES                *(volatile unsigned long *)(0x00400000)
 #define LEDR                    *(volatile unsigned long *)(0x00400004)
 #define HEX                     *(volatile unsigned long *)(0x00400008)

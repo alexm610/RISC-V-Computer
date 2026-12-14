@@ -3,7 +3,118 @@
 // 320x240 RGB565 framebuffer driver (SDRAM-backed, 512-pixel row stride).
 // =============================================================================
 #include "framebuffer.h"
+#include "instructions.h"
+
+#include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
+
+#define SDRAM_CPU_BASE  0x08000000u
+#define SDRAM_SIZE      0x04000000u
+#define SDRAM_CPU_END   (SDRAM_CPU_BASE + SDRAM_SIZE)
+
+/*
+ * Keep the original malloc pointer for eventual
+ * deallocation.
+ */
+
+static void *fb_allocation = NULL;
+
+/*
+ * Aligned pointer used by the CPU and VGA controller.
+ */
+
+static volatile uint16_t *fb_address = NULL;
+
+
+int fb_init(void)
+{
+    /* Already initialized. */
+
+    if (fb_address != NULL)
+        return 0;
+
+    /* Disable video before configuring memory. */
+
+    VGA_ENABLE = 0;
+
+    /*
+     * Allocate extra space so that we can align
+     * the framebuffer to a 2048-byte boundary.
+     */
+
+    fb_allocation = malloc(
+        FB_SIZE_BYTES + FB_ALIGNMENT - 1
+    );
+
+    if (fb_allocation == NULL)
+        return -1;
+
+    /* Align the address upward. */
+
+    uintptr_t raw =
+        (uintptr_t)fb_allocation;
+
+    uintptr_t aligned =
+        (raw + FB_ALIGNMENT - 1)
+        & ~((uintptr_t)FB_ALIGNMENT - 1);
+
+    /* Verify that the allocation is inside SDRAM. */
+
+    if (aligned < SDRAM_CPU_BASE ||
+        aligned > SDRAM_CPU_END - FB_SIZE_BYTES) {
+
+        free(fb_allocation);
+
+        fb_allocation = NULL;
+
+        return -2;
+    }
+
+    fb_address =
+        (volatile uint16_t *)aligned;
+
+    /* Initialize framebuffer to black. */
+
+    for (size_t i = 0; i < FB_WORDS; i++) {
+
+        fb_address[i] = FB_BLACK;
+    }
+
+    /* Convert CPU address into SDRAM offset. */
+
+    uint32_t physical_address =
+        (uint32_t)(aligned - SDRAM_CPU_BASE);
+
+    /* Configure the VGA controller. */
+
+    VGA_FB_BASE = physical_address;
+
+    /* Verify register configuration. */
+
+    if (VGA_FB_BASE != physical_address) {
+
+        fb_address = NULL;
+
+        free(fb_allocation);
+
+        fb_allocation = NULL;
+
+        return -3;
+    }
+
+    /* Start displaying the framebuffer. */
+
+    VGA_ENABLE = 1;
+
+    return 0;
+}
+
+
+volatile uint16_t *fb_pixels(void)
+{
+    return fb_address;
+}
 
 static inline int clip_lo(int v, int lo) { return v < lo ? lo : v; }
 static inline int clip_hi(int v, int hi) { return v > hi ? hi : v; }

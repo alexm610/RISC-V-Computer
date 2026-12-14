@@ -117,7 +117,8 @@ void menu(void) {
     }
 }
 
-int main(void) {
+int main(void)
+{
     char *message1 = "Rip and tear,";
     char *message2 = "until it is done.";
 
@@ -127,23 +128,67 @@ int main(void) {
     LCD_line0(message1);
     LCD_line1(message2);
 
+    /* Initialize the dynamically allocated framebuffer. */
+
+    printf("\r\nInitializing framebuffer...");
+
+    int fb_rc = fb_init();
+
+    if (fb_rc != 0) {
+
+        printf(
+            "\r\nFramebuffer initialization failed: %d",
+            fb_rc
+        );
+
+        return -1;
+    }
+
+    printf("\r\nFramebuffer initialized.");
+
+    printf(
+        "\r\nCPU framebuffer address: 0x%08lx",
+        (unsigned long)(uintptr_t)fb_pixels()
+    );
+
+    printf(
+        "\r\nSDRAM framebuffer offset: 0x%08lx",
+        (unsigned long)VGA_FB_BASE
+    );
+
+    printf(
+        "\r\nFramebuffer size: %u bytes",
+        (unsigned)FB_SIZE_BYTES
+    );
+
+    /* Existing timer initialization. */
+
     Timer0_Control_Register = 0x0;
     Timer0_Data_Register    = 50000000;
     Timer0_Control_Register = 0x00000003;
 
+    /* Existing SD card initialization. */
+
     printf("\r\nInitializing SD card...");
+
     int sd_rc = sd_init();
+
     if (sd_rc != SD_OK) {
+
         printf("\r\nsd_init failed: %d", sd_rc);
         printf("\r\nCheck wiring, power, card insertion.");
         printf("\r\nContinuing with menu (use 'm' to retry).");
+
     } else {
+
         init_filesystem();
     }
 
     fb_clear(FB_BLACK);
+
     printf("\r\nWelcome to DOOM!\r\n");
-    cmd_slideshow();
+
     menu();
+
     return 0;
 }

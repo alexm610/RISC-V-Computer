@@ -1,14 +1,54 @@
 #include <stdio.h>
 #include <sys/stat.h>
+#include <stdint.h>
+#include <errno.h>
 #include "uart.h"
 
-extern char _end;
-static char *heap_ptr = &_end;
+extern char _heap_start;
+extern char _heap_limit;
 
-void *_sbrk(int incr) {
-    char *prev = heap_ptr;
-    heap_ptr += incr;
-    return (void *)prev;
+static char *heap_ptr = &_heap_start;
+
+void *_sbrk(int incr)
+{
+    uintptr_t start =
+        (uintptr_t)&_heap_start;
+
+    uintptr_t limit =
+        (uintptr_t)&_heap_limit;
+
+    uintptr_t current =
+        (uintptr_t)heap_ptr;
+
+    uintptr_t next;
+
+    if (incr >= 0) {
+
+        uintptr_t amount = (uintptr_t)incr;
+
+        if (amount > limit - current) {
+            errno = ENOMEM;
+            return (void *)-1;
+        }
+
+        next = current + amount;
+
+    } else {
+
+        uintptr_t amount =
+            (uintptr_t)0 - (uintptr_t)incr;
+
+        if (amount > current - start) {
+            errno = ENOMEM;
+            return (void *)-1;
+        }
+
+        next = current - amount;
+    }
+
+    heap_ptr = (char *)next;
+
+    return (void *)current;
 }
 
 int _write(int fd, const void *buf, int len) {

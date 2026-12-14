@@ -44,7 +44,7 @@
 //   V: 480 vis, 10 fp,  2 sync (active low), 33 bp  (total 525)
 
 module vga_framebuffer_sdram #(
-    parameter logic [31:0] FB_BASE_DEFAULT = 32'h0380_0000
+    parameter logic [31:0] FB_BASE_DEFAULT = 32'h00000000
 )(
     input  logic        clk_50,
     input  logic        clk_25,
@@ -88,7 +88,7 @@ module vga_framebuffer_sdram #(
     always @(posedge clk_50 or negedge rst_n) begin
         if (!rst_n) begin
             fb_base_reg <= FB_BASE_DEFAULT;
-            enable_reg  <= 1'b1;
+            enable_reg  <= 1'b0;
         end else if ((VGA_Select == 1'b1) && (AS_L == 1'b0) && (WE_L == 1'b0)) begin
             case (Address[3:2])
                 2'd0:    fb_base_reg <= {DataIn[31:11], 11'b0};  // force 2KB alignment

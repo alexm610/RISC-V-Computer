@@ -20,15 +20,18 @@
 // CPU-side framebuffer base.  Physical SDRAM 0x03800000 lives at CPU address
 // RAM_BASE(0x08000000) + 0x03800000 = 0x0B800000.  The hardware fb_base MMIO
 // register holds the *physical* 0x03800000; firmware uses the CPU address.
-#ifndef FB_BASE
-#define FB_BASE   0x0B800000u
-#endif
-#define FB_W            320              // visible width  (pixels)
-#define FB_H            240              // visible height (rows)
-#define FB_STRIDE       512              // pixels per row in memory (1024 bytes)
+
+#define FB_W            320
+#define FB_H            240
+
+#define FB_STRIDE       512
 #define FB_STRIDE_BYTES (FB_STRIDE * 2)
-#define FB_PIXELS       (FB_W * FB_H)        // visible pixel count
-#define FB_WORDS        (FB_STRIDE * FB_H)   // total backing-store pixels (incl. pad)
+
+#define FB_PIXELS       (FB_W * FB_H)
+#define FB_WORDS        (FB_STRIDE * FB_H)
+
+#define FB_SIZE_BYTES   (FB_WORDS * sizeof(uint16_t))
+#define FB_ALIGNMENT    2048u
 // -------- Common RGB565 colours ---------------------------------------------
 #define FB_BLACK    0x0000u
 #define FB_WHITE    0xFFFFu
@@ -45,11 +48,13 @@ static inline uint16_t fb_rgb(uint8_t r, uint8_t g, uint8_t b) {
     return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
 }
 // -------- Raw access ---------------------------------------------------------
-static inline volatile uint16_t *fb_pixels(void) {
-    return (volatile uint16_t *)FB_BASE;
-}
-static inline volatile uint32_t *fb_pairs(void) {
-    return (volatile uint32_t *)FB_BASE;
+int fb_init(void);
+
+volatile uint16_t *fb_pixels(void);
+
+static inline volatile uint32_t *fb_pairs(void)
+{
+    return (volatile uint32_t *)fb_pixels();
 }
 // -------- Drawing primitives -------------------------------------------------
 void fb_pixel(int x, int y, uint16_t c);
