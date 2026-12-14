@@ -42,6 +42,7 @@ HDRS = instructions.h \
        ffconf.h \
        sd_spi.h \
        filesystem.h
+HDRS += embedded_cli.h
 
 all: instructions.mif
 
@@ -58,7 +59,7 @@ instructions.srec: $(BINS)
 instructions.bin: $(OBJS)
 	$(OBJCOPY) $(OFLAGS) $(OBJS) $(BINS)
 
-instructions.elf: $(SRCS) $(HDRS)
+instructions.elf: $(SRCS) $(HDRS) linker.ld
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $(OBJS) $(SRCS) $(LIBS)
 
 clean:

@@ -1,17 +1,33 @@
 #include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include "instructions.h"
-#include "vga.h"
 #include "lcd_display.h"
 #include "uart.h"
 #include "framebuffer.h"
 #include "sd_spi.h"
 #include "filesystem.h"
 #include "ff.h"
+#define EMBEDDED_CLI_IMPL
+#include "embedded_cli.h"
 
 #define BUFFER_MAX_LENGTH 32
 #define SLIDESHOW_DELAY_CYCLES 250000000u
+#define CLI_BUFFER_SIZE 4096
+
+static CLI_UINT cli_buffer[
+    BYTES_TO_CLI_UINTS(CLI_BUFFER_SIZE)
+];
+
+static EmbeddedCli *cli = NULL;
+
+static void cli_write_char(EmbeddedCli *instance, char c)
+{
+    (void)instance;
+
+    _putch((uint8_t)c);
+}
 
 static int has_bmp_ext(const char *name) {
     const char *dot = strrchr(name, '.');
@@ -78,6 +94,42 @@ static void cmd_slideshow(void) {
     }
 }
 
+static void cli_cmd_slideshow(
+    EmbeddedCli *instance,
+    char *args,
+    void *context)
+{
+    (void)instance;
+    (void)args;
+    (void)context;
+
+    cmd_slideshow();
+}
+
+static void cli_cmd_mount(
+    EmbeddedCli *instance,
+    char *args,
+    void *context)
+{
+    (void)instance;
+    (void)args;
+    (void)context;
+
+    cmd_mount();
+}
+
+static void cli_cmd_ls(
+    EmbeddedCli *instance,
+    char *args,
+    void *context)
+{
+    (void)instance;
+    (void)args;
+    (void)context;
+
+    cmd_list_dir();
+}
+
 void Help(void) {
     char *banner = "\r\n----------------------------------------------------------------";
     printf(banner);
@@ -117,78 +169,151 @@ void menu(void) {
     }
 }
 
+static int cli_init(void)
+{
+    EmbeddedCliConfig *config =
+        embeddedCliDefaultConfig();
+
+    config->invitation         = "rvmon> ";
+    config->rxBufferSize       = 128;
+    config->cmdBufferSize      = 128;
+    config->historyBufferSize  = 512;
+    config->maxBindingCount    = 32;
+    config->enableAutoComplete = false;
+
+    config->cliBuffer     = cli_buffer;
+    config->cliBufferSize = sizeof(cli_buffer);
+
+    cli = embeddedCliNew(config);
+
+    if (cli == NULL)
+        return -1;
+
+    cli->writeChar = cli_write_char;
+
+    /* Register slideshow command */
+
+    if (!embeddedCliAddBinding(cli, (CliCommandBinding){
+        .name         = "slideshow",
+        .help         = "Display BMP slideshow from SD card",
+        .tokenizeArgs = false,
+        .context      = NULL,
+        .binding      = cli_cmd_slideshow
+    }))
+        return -1;
+
+    /* Register mount command */
+
+    if (!embeddedCliAddBinding(cli, (CliCommandBinding){
+        .name         = "mount",
+        .help         = "Mount SD card",
+        .tokenizeArgs = false,
+        .context      = NULL,
+        .binding      = cli_cmd_mount
+    }))
+        return -1;
+
+    /* Register ls command */
+
+    if (!embeddedCliAddBinding(cli, (CliCommandBinding){
+        .name         = "ls",
+        .help         = "List files on SD card",
+        .tokenizeArgs = false,
+        .context      = NULL,
+        .binding      = cli_cmd_ls
+    }))
+        return -1;
+
+    return 0;
+}
+
+static void cli_run(void)
+{
+    while (1) {
+
+        if (kbhit()) {
+
+            char c = (char)_getch();
+
+            embeddedCliReceiveChar(cli, c);
+        }
+
+        embeddedCliProcess(cli);
+    }
+}
+
 int main(void)
 {
-    char *message1 = "Rip and tear,";
-    char *message2 = "until it is done.";
-
-    Initialize_LCD();
     Init_RS232();
 
-    LCD_line0(message1);
-    LCD_line1(message2);
+    _puts("\n");
+    _puts("====================================\n");
+    _puts("       RVMon Bootloader v0.1.0\n");
+    _puts("====================================\n");
+    _puts(" CPU: RV32I @ 50 MHz\n");
+    _puts(" ROM: 128 KiB\n");
+    _puts(" RAM: 64 MiB\n");
+    _puts("====================================\n");
 
-    /* Initialize the dynamically allocated framebuffer. */
+    /* Initialize LCD */
 
-    printf("\r\nInitializing framebuffer...");
+    Initialize_LCD();
+
+    LCD_line0("RISC-V Computer");
+    LCD_line1("Bootloader");
+
+    /* Initialize framebuffer */
+
+    _puts("Initializing framebuffer...\n");
 
     int fb_rc = fb_init();
 
     if (fb_rc != 0) {
-
-        printf(
-            "\r\nFramebuffer initialization failed: %d",
-            fb_rc
-        );
-
+        _printf("Framebuffer initialization failed: %d\n",
+                fb_rc);
         return -1;
     }
 
-    printf("\r\nFramebuffer initialized.");
+    fb_clear(FB_BLACK);
 
-    printf(
-        "\r\nCPU framebuffer address: 0x%08lx",
-        (unsigned long)(uintptr_t)fb_pixels()
-    );
+    _puts("Framebuffer initialized.\n");
 
-    printf(
-        "\r\nSDRAM framebuffer offset: 0x%08lx",
-        (unsigned long)VGA_FB_BASE
-    );
-
-    printf(
-        "\r\nFramebuffer size: %u bytes",
-        (unsigned)FB_SIZE_BYTES
-    );
-
-    /* Existing timer initialization. */
+    /* Initialize timer */
 
     Timer0_Control_Register = 0x0;
     Timer0_Data_Register    = 50000000;
-    Timer0_Control_Register = 0x00000003;
+    Timer0_Control_Register = 0x3;
 
-    /* Existing SD card initialization. */
+    /* Initialize SD card */
 
-    printf("\r\nInitializing SD card...");
+    _puts("Initializing SD card...\n");
 
     int sd_rc = sd_init();
 
     if (sd_rc != SD_OK) {
 
-        printf("\r\nsd_init failed: %d", sd_rc);
-        printf("\r\nCheck wiring, power, card insertion.");
-        printf("\r\nContinuing with menu (use 'm' to retry).");
+        _printf("SD initialization failed: %d\n", sd_rc);
+        _puts("Use 'mount' to retry.\n");
 
     } else {
 
         init_filesystem();
     }
 
-    fb_clear(FB_BLACK);
+    /* Initialize command-line interface */
 
-    printf("\r\nWelcome to DOOM!\r\n");
+    if (cli_init() != 0) {
 
-    menu();
+        _puts("CLI initialization failed.\n");
+
+        while (1);
+    }
+
+    _puts("\nType 'help' for available commands.\n\n");
+
+    /* Enter bootloader console */
+
+    cli_run();
 
     return 0;
 }
